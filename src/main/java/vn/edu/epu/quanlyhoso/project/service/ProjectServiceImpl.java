@@ -17,12 +17,15 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import lombok.AllArgsConstructor;
 import vn.edu.epu.quanlyhoso.auth.entity.Account;
 import vn.edu.epu.quanlyhoso.auth.repository.AccountRepository;
 import vn.edu.epu.quanlyhoso.common.exception.BusinessException;
+import vn.edu.epu.quanlyhoso.common.exception.ProfileIncompleteException;
 import vn.edu.epu.quanlyhoso.common.exception.ResourceNotFoundException;
 import vn.edu.epu.quanlyhoso.lecturer.entity.Lecturer;
 import vn.edu.epu.quanlyhoso.lecturer.repository.LecturerRepository;
+import vn.edu.epu.quanlyhoso.lecturer.service.CurrentLecturerService;
 import vn.edu.epu.quanlyhoso.project.dto.request.CreateProjectRequest;
 import vn.edu.epu.quanlyhoso.project.dto.request.UpdateProjectBudgetRequest;
 import vn.edu.epu.quanlyhoso.project.dto.request.UpdateProjectRequest;
@@ -44,6 +47,7 @@ import vn.edu.epu.quanlyhoso.search.ProjectSearchIndexService;
 import vn.edu.epu.quanlyhoso.search.dto.ProjectSearchCriteria;
 
 @Service
+@AllArgsConstructor
 public class ProjectServiceImpl implements ProjectService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ProjectServiceImpl.class);
@@ -56,30 +60,12 @@ public class ProjectServiceImpl implements ProjectService {
     private final BudgetMapper budgetMapper;
     private final ProjectSearchIndexService projectSearchIndexService;
     private final ProjectAccessService projectAccessService;
-
-    public ProjectServiceImpl(
-            ProjectRepository projectRepository,
-            AccountRepository accountRepository,
-            LecturerRepository lecturerRepository,
-            ProjectMemberRepository projectMemberRepository,
-            ProjectMapper projectMapper,
-            BudgetMapper budgetMapper,
-            ProjectSearchIndexService projectSearchIndexService,
-            ProjectAccessService projectAccessService) {
-        this.projectRepository = projectRepository;
-        this.accountRepository = accountRepository;
-        this.lecturerRepository = lecturerRepository;
-        this.projectMemberRepository = projectMemberRepository;
-        this.projectMapper = projectMapper;
-        this.budgetMapper = budgetMapper;
-        this.projectSearchIndexService = projectSearchIndexService;
-        this.projectAccessService = projectAccessService;
-    }
+    private final CurrentLecturerService currentLecturerService;
 
     @Override
     @Transactional
     public ProjectDetailResponse createProject(CreateProjectRequest request) {
-        Lecturer leader = findCurrentLecturer();
+        Lecturer leader = currentLecturerService.getCurrentLecturerOrThrow();
         validateEstimatedBudget(request.getEstimatedBudget());
 
         Project project = new Project();
@@ -109,8 +95,7 @@ public class ProjectServiceImpl implements ProjectService {
         Account currentAccount = findCurrentAccount();
         boolean isAdmin = currentAccount.getRole() != null && "ADMIN".equals(currentAccount.getRole().getRoleName());
         if (!isAdmin) {
-            Lecturer lecturer = lecturerRepository.findByAccountId(currentAccount.getId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Lecturer profile not found"));
+            Lecturer lecturer = currentLecturerService.getCurrentLecturerOrThrow();
             if (!project.getLeader().getId().equals(lecturer.getId())) {
                 throw new AccessDeniedException("Chỉ chủ nhiệm đề tài mới có quyền chỉnh sửa");
             }
@@ -130,7 +115,8 @@ public class ProjectServiceImpl implements ProjectService {
             projectMemberRepository.deleteAll(project.getMembers());
             project.getMembers().clear();
         }
-        List<ProjectMember> members = createProjectMembers(project, request.getMemberIds(), project.getLeader().getId());
+        List<ProjectMember> members = createProjectMembers(project, request.getMemberIds(),
+                project.getLeader().getId());
         if (!members.isEmpty()) {
             projectMemberRepository.saveAll(members);
             project.setMembers(members);
@@ -148,8 +134,7 @@ public class ProjectServiceImpl implements ProjectService {
         Account currentAccount = findCurrentAccount();
         boolean isAdmin = currentAccount.getRole() != null && "ADMIN".equals(currentAccount.getRole().getRoleName());
         if (!isAdmin) {
-            Lecturer lecturer = lecturerRepository.findByAccountId(currentAccount.getId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Lecturer profile not found"));
+            Lecturer lecturer = currentLecturerService.getCurrentLecturerOrThrow();
             if (!project.getLeader().getId().equals(lecturer.getId())) {
                 throw new AccessDeniedException("Chỉ chủ nhiệm đề tài mới có quyền xóa");
             }
@@ -214,10 +199,11 @@ public class ProjectServiceImpl implements ProjectService {
     @Override
     @Transactional(readOnly = true)
     public List<ProjectResponse> getMyProjects() {
-        Lecturer lecturer = findCurrentLecturer();
+        Lecturer lecturer = currentLecturerService.getCurrentLecturerOrThrow();
         Map<Integer, Project> unique = new java.util.LinkedHashMap<>();
         projectRepository.findByLeaderId(lecturer.getId()).forEach(p -> unique.put(p.getId(), p));
-        projectMemberRepository.findByLecturer_Id(lecturer.getId()).forEach(m -> unique.put(m.getProject().getId(), m.getProject()));
+        projectMemberRepository.findByLecturer_Id(lecturer.getId())
+                .forEach(m -> unique.put(m.getProject().getId(), m.getProject()));
         return projectMapper.toResponseList(new ArrayList<>(unique.values()));
     }
 
@@ -447,13 +433,6 @@ public class ProjectServiceImpl implements ProjectService {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return accountRepository.findByUsername(username)
                 .orElseThrow(() -> new ResourceNotFoundException("Current account not found"));
-    }
-
-    private Lecturer findCurrentLecturer() {
-        Account currentAccount = findCurrentAccount();
-        return lecturerRepository.findByAccountId(currentAccount.getId())
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Lecturer profile not found for current account"));
     }
 
     private Project findProjectById(Integer projectId) {
