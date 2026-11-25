@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.epu.quanlyhoso.auth.entity.Account;
 import vn.edu.epu.quanlyhoso.common.exception.BusinessException;
+import vn.edu.epu.quanlyhoso.common.exception.ProfileIncompleteException;
 import vn.edu.epu.quanlyhoso.common.exception.ResourceNotFoundException;
 import vn.edu.epu.quanlyhoso.common.security.CurrentUserService;
 import vn.edu.epu.quanlyhoso.lecturer.repository.LecturerRepository;
@@ -18,7 +19,8 @@ public class PaperServiceImpl implements PaperService {
     private final CurrentUserService currentUserService;
     private final LecturerRepository lecturerRepository;
 
-    public PaperServiceImpl(PaperRepository repository, CurrentUserService currentUserService, LecturerRepository lecturerRepository) {
+    public PaperServiceImpl(PaperRepository repository, CurrentUserService currentUserService,
+            LecturerRepository lecturerRepository) {
         this.repository = repository;
         this.currentUserService = currentUserService;
         this.lecturerRepository = lecturerRepository;
@@ -118,8 +120,8 @@ public class PaperServiceImpl implements PaperService {
     private int currentLecturerId() {
         Account a = currentUserService.getCurrentAccount();
         return lecturerRepository.findByAccountId(a.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ giảng viên không tồn tại")).getId();
-    }
+                .orElseThrow(ProfileIncompleteException::new).getId();
+    } 
 
     private boolean isAdmin() {
         return "ADMIN".equals(currentUserService.getCurrentAccount().getRole().getRoleName());
