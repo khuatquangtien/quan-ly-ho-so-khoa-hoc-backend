@@ -4,14 +4,16 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.analysis.TokenStream;
 import org.apache.lucene.analysis.tokenattributes.CharTermAttribute;
-import org.apache.lucene.document.LongPoint;
 import org.apache.lucene.document.Document;
+import org.apache.lucene.document.LongPoint;
 import org.apache.lucene.index.DirectoryReader;
 import org.apache.lucene.index.IndexNotFoundException;
 import org.apache.lucene.index.IndexWriter;
@@ -19,17 +21,20 @@ import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.index.Term;
 import org.apache.lucene.search.BooleanClause.Occur;
 import org.apache.lucene.search.BooleanQuery;
+import org.apache.lucene.search.FuzzyQuery;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.TermQuery;
-import org.apache.lucene.search.FuzzyQuery;
 import org.apache.lucene.store.FSDirectory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import vn.edu.epu.quanlyhoso.attachment.entity.Attachment;
+import vn.edu.epu.quanlyhoso.attachment.repository.AttachmentRepository;
+import vn.edu.epu.quanlyhoso.attachment.service.DocumentTextExtractorService;
 import vn.edu.epu.quanlyhoso.project.entity.Project;
 import vn.edu.epu.quanlyhoso.project.repository.ProjectRepository;
 import vn.edu.epu.quanlyhoso.search.ProjectSearchIndexService;
@@ -47,20 +52,27 @@ public class ProjectSearchIndexServiceImpl implements ProjectSearchIndexService 
     private static final String[] NORMALIZED_SEARCH_FIELDS = {
             ProjectLuceneFieldNames.TITLE_NORMALIZED,
             ProjectLuceneFieldNames.OBJECTIVE_NORMALIZED,
-            ProjectLuceneFieldNames.EXPECTED_PRODUCT_NORMALIZED
+            ProjectLuceneFieldNames.EXPECTED_PRODUCT_NORMALIZED,
+            ProjectLuceneFieldNames.ATTACHMENT_CONTENT_NORMALIZED
     };
 
     private final ProjectRepository projectRepository;
+    private final AttachmentRepository attachmentRepository;
+    private final DocumentTextExtractorService documentTextExtractorService;
     private final ProjectLuceneDocumentMapper documentMapper;
     private final Analyzer analyzer;
     private final Path indexPath;
 
     public ProjectSearchIndexServiceImpl(
             ProjectRepository projectRepository,
+            AttachmentRepository attachmentRepository,
+            DocumentTextExtractorService documentTextExtractorService,
             ProjectLuceneDocumentMapper documentMapper,
             Analyzer projectSearchAnalyzer,
             Path projectLuceneIndexPath) {
         this.projectRepository = projectRepository;
+        this.attachmentRepository = attachmentRepository;
+        this.documentTextExtractorService = documentTextExtractorService;
         this.documentMapper = documentMapper;
         this.analyzer = projectSearchAnalyzer;
         this.indexPath = projectLuceneIndexPath;
@@ -80,7 +92,8 @@ public class ProjectSearchIndexServiceImpl implements ProjectSearchIndexService 
             // Rebuild is the recovery path when the filesystem index is missing, stale, or out of sync with MySQL.
             try (IndexWriter writer = new IndexWriter(FSDirectory.open(indexPath), config)) {
                 for (Project project : projects) {
-                    writer.addDocument(documentMapper.toDocument(project));
+                    String attachmentText = loadAttachmentsText(project.getId());
+                    writer.addDocument(documentMapper.toDocument(project, attachmentText));
                 }
                 writer.commit();
             }
@@ -103,10 +116,11 @@ public class ProjectSearchIndexServiceImpl implements ProjectSearchIndexService 
         try {
             ensureIndexDirectoryExists();
             IndexWriterConfig config = new IndexWriterConfig(analyzer);
+            String attachmentText = loadAttachmentsText(project.getId());
             try (IndexWriter writer = new IndexWriter(FSDirectory.open(indexPath), config)) {
                 writer.updateDocument(
                         new Term(ProjectLuceneFieldNames.ID, String.valueOf(project.getId())),
-                        documentMapper.toDocument(project));
+                        documentMapper.toDocument(project, attachmentText));
                 writer.commit();
             }
         } catch (IOException exception) {
@@ -156,6 +170,30 @@ public class ProjectSearchIndexServiceImpl implements ProjectSearchIndexService 
         } catch (IOException exception) {
             throw new IllegalStateException("Failed to search project index", exception);
         }
+    }
+
+    private String loadAttachmentsText(Integer projectId) {
+        if (projectId == null) {
+            return "";
+        }
+        List<Attachment> attachments = attachmentRepository.findByProjectId(projectId.longValue());
+        if (attachments == null || attachments.isEmpty()) {
+            return "";
+        }
+        return attachments.stream()
+                .map(this::resolveAttachmentText)
+                .filter(text -> text != null && !text.isBlank())
+                .collect(Collectors.joining(" "));
+    }
+
+    private String resolveAttachmentText(Attachment attachment) {
+        if (attachment.getExtractedText() != null && !attachment.getExtractedText().isBlank()) {
+            return attachment.getExtractedText();
+        }
+        if (attachment.getFilePath() != null && !attachment.getFilePath().isBlank()) {
+            return documentTextExtractorService.extractText(Paths.get(attachment.getFilePath()));
+        }
+        return "";
     }
 
     private Query buildQuery(ProjectSearchCriteria criteria) throws IOException {

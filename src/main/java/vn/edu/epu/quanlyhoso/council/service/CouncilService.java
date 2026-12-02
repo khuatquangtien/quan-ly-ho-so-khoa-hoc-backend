@@ -19,9 +19,11 @@ import vn.edu.epu.quanlyhoso.council.repository.CouncilEvaluationRepository;
 import vn.edu.epu.quanlyhoso.council.repository.CouncilMemberRepository;
 import vn.edu.epu.quanlyhoso.council.repository.CouncilRepository;
 import vn.edu.epu.quanlyhoso.auth.entity.Account;
+import vn.edu.epu.quanlyhoso.common.exception.ProfileIncompleteException;
 import vn.edu.epu.quanlyhoso.common.security.CurrentUserService;
 import vn.edu.epu.quanlyhoso.lecturer.entity.Lecturer;
 import vn.edu.epu.quanlyhoso.lecturer.repository.LecturerRepository;
+import vn.edu.epu.quanlyhoso.lecturer.service.CurrentLecturerService;
 import vn.edu.epu.quanlyhoso.council.dto.response.MyCouncilResponse;
 import vn.edu.epu.quanlyhoso.council.dto.request.UpdateCouncilRequest;
 import vn.edu.epu.quanlyhoso.council.dto.request.UpdateCouncilStatusRequest;
@@ -36,6 +38,7 @@ public class CouncilService {
     private final CouncilEvaluationRepository councilEvaluationRepository;
     private final CurrentUserService currentUserService;
     private final LecturerRepository lecturerRepository;
+    private final CurrentLecturerService currentLecturerService;
 
     public CouncilService(
             CouncilRepository councilRepository,
@@ -43,22 +46,28 @@ public class CouncilService {
             CouncilAssignmentRepository councilAssignmentRepository,
             CouncilEvaluationRepository councilEvaluationRepository,
             CurrentUserService currentUserService,
-            LecturerRepository lecturerRepository) {
+            LecturerRepository lecturerRepository,
+            CurrentLecturerService currentLecturerService) {
         this.councilRepository = councilRepository;
         this.councilMemberRepository = councilMemberRepository;
         this.councilAssignmentRepository = councilAssignmentRepository;
         this.councilEvaluationRepository = councilEvaluationRepository;
         this.currentUserService = currentUserService;
         this.lecturerRepository = lecturerRepository;
+        this.currentLecturerService = currentLecturerService;
     }
 
     @Transactional
     public Council createCouncil(CreateCouncilRequest request) {
-        long chairmen = request.getMembers().stream().filter(m -> m.getPosition() == vn.edu.epu.quanlyhoso.council.entity.CouncilRole.CHAIRMAN).count();
-        long secretaries = request.getMembers().stream().filter(m -> m.getPosition() == vn.edu.epu.quanlyhoso.council.entity.CouncilRole.SECRETARY).count();
+        long chairmen = request.getMembers().stream()
+                .filter(m -> m.getPosition() == vn.edu.epu.quanlyhoso.council.entity.CouncilRole.CHAIRMAN).count();
+        long secretaries = request.getMembers().stream()
+                .filter(m -> m.getPosition() == vn.edu.epu.quanlyhoso.council.entity.CouncilRole.SECRETARY).count();
         long unique = request.getMembers().stream().map(CouncilMemberRequest::getLecturerId).distinct().count();
-        if (chairmen != 1 || secretaries != 1) throw new IllegalArgumentException("Council requires exactly one chairman and one secretary");
-        if (unique != request.getMembers().size()) throw new IllegalArgumentException("A lecturer cannot appear twice in one council");
+        if (chairmen != 1 || secretaries != 1)
+            throw new IllegalArgumentException("Council requires exactly one chairman and one secretary");
+        if (unique != request.getMembers().size())
+            throw new IllegalArgumentException("A lecturer cannot appear twice in one council");
         request.getMembers().forEach(m -> lecturerRepository.findById(m.getLecturerId().intValue())
                 .orElseThrow(() -> new EntityNotFoundException("Lecturer not found: " + m.getLecturerId())));
         Council council = new Council();
@@ -81,21 +90,28 @@ public class CouncilService {
     }
 
     public List<MyCouncilResponse> findMyCouncils() {
-        Lecturer lecturer = currentLecturer();
+        Lecturer lecturer = currentLecturerService.getCurrentLecturerOrThrow();
         return councilMemberRepository.findByLecturerId(lecturer.getId().longValue()).stream()
-                .map(m -> { Council c = findCouncilById(m.getCouncilId());
-                    return new MyCouncilResponse(c.getId(), c.getName(), c.getStatus(), m.getPosition(), c.getCreatedAt()); })
+                .map(m -> {
+                    Council c = findCouncilById(m.getCouncilId());
+                    return new MyCouncilResponse(c.getId(), c.getName(), c.getStatus(), m.getPosition(),
+                            c.getCreatedAt());
+                })
                 .toList();
     }
 
     @Transactional
     public Council updateCouncil(Long id, UpdateCouncilRequest request) {
-        Council council = findCouncilById(id); council.setName(request.name()); return councilRepository.save(council);
+        Council council = findCouncilById(id);
+        council.setName(request.name());
+        return councilRepository.save(council);
     }
 
     @Transactional
     public Council updateStatus(Long id, UpdateCouncilStatusRequest request) {
-        Council council = findCouncilById(id); council.setStatus(request.status()); return councilRepository.save(council);
+        Council council = findCouncilById(id);
+        council.setStatus(request.status());
+        return councilRepository.save(council);
     }
 
     @Transactional
@@ -103,8 +119,10 @@ public class CouncilService {
         findCouncilById(id);
         lecturerRepository.findById(request.getLecturerId().intValue())
                 .orElseThrow(() -> new EntityNotFoundException("Lecturer not found"));
-        CouncilMember member = new CouncilMember(); member.setCouncilId(id);
-        member.setLecturerId(request.getLecturerId()); member.setPosition(request.getPosition());
+        CouncilMember member = new CouncilMember();
+        member.setCouncilId(id);
+        member.setLecturerId(request.getLecturerId());
+        member.setPosition(request.getPosition());
         return councilMemberRepository.save(member);
     }
 
@@ -114,20 +132,35 @@ public class CouncilService {
     }
 
     @Transactional
-    public void deleteCouncil(Long id) { councilRepository.delete(findCouncilById(id)); }
+    public void deleteCouncil(Long id) {
+        councilRepository.delete(findCouncilById(id));
+    }
 
-    public List<CouncilAssignment> findAssignments(Long id) { assertCouncilVisible(id); return councilAssignmentRepository.findByCouncilId(id); }
-    public List<CouncilEvaluation> findEvaluations(Long id) { assertCouncilVisible(id); return councilEvaluationRepository.findByCouncilId(id); }
+    public List<CouncilAssignment> findAssignments(Long id) {
+        assertCouncilVisible(id);
+        return councilAssignmentRepository.findByCouncilId(id);
+    }
+
+    public List<CouncilEvaluation> findEvaluations(Long id) {
+        assertCouncilVisible(id);
+        return councilEvaluationRepository.findByCouncilId(id);
+    }
 
     @Transactional
-    public void removeAssignment(Long id, Long projectId) { findCouncilById(id); councilAssignmentRepository.deleteByCouncilIdAndProjectId(id, projectId); }
+    public void removeAssignment(Long id, Long projectId) {
+        findCouncilById(id);
+        councilAssignmentRepository.deleteByCouncilIdAndProjectId(id, projectId);
+    }
 
     public Council findCouncilById(Long id) {
         return councilRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Council not found with id: " + id));
     }
 
-    public Council findVisibleCouncilById(Long id) { assertCouncilVisible(id); return findCouncilById(id); }
+    public Council findVisibleCouncilById(Long id) {
+        assertCouncilVisible(id);
+        return findCouncilById(id);
+    }
 
     public List<CouncilMember> findMembersByCouncilId(Long councilId) {
         assertCouncilVisible(councilId);
@@ -159,12 +192,14 @@ public class CouncilService {
             throw new IllegalArgumentException("Project is not assigned to this council");
         }
 
-        Lecturer lecturer = currentLecturer();
-        if (!isAdmin() && !councilMemberRepository.existsByCouncilIdAndLecturerId(request.getCouncilId(), lecturer.getId().longValue())) {
+        Lecturer lecturer = currentLecturerService.getCurrentLecturerOrThrow();
+        if (!isAdmin() && !councilMemberRepository.existsByCouncilIdAndLecturerId(request.getCouncilId(),
+                lecturer.getId().longValue())) {
             throw new AccessDeniedException("Only assigned council members can evaluate this project");
         }
         CouncilEvaluation evaluation = councilEvaluationRepository
-                .findByCouncilIdAndProjectIdAndEvaluatorId(request.getCouncilId(), request.getProjectId(), lecturer.getId().longValue())
+                .findByCouncilIdAndProjectIdAndEvaluatorId(request.getCouncilId(), request.getProjectId(),
+                        lecturer.getId().longValue())
                 .orElseGet(CouncilEvaluation::new);
         evaluation.setCouncilId(request.getCouncilId());
         evaluation.setProjectId(request.getProjectId());
@@ -175,15 +210,15 @@ public class CouncilService {
         return councilEvaluationRepository.save(evaluation);
     }
 
-    private Lecturer currentLecturer() {
-        Account account = currentUserService.getCurrentAccount();
-        return lecturerRepository.findByAccountId(account.getId())
-                .orElseThrow(() -> new EntityNotFoundException("Lecturer profile not found"));
+    private boolean isAdmin() {
+        return "ADMIN".equals(currentUserService.getCurrentAccount().getRole().getRoleName());
     }
-    private boolean isAdmin() { return "ADMIN".equals(currentUserService.getCurrentAccount().getRole().getRoleName()); }
+
     private void assertCouncilVisible(Long id) {
         findCouncilById(id);
-        if (!isAdmin() && !councilMemberRepository.existsByCouncilIdAndLecturerId(id, currentLecturer().getId().longValue()))
+        if (!isAdmin()
+                && !councilMemberRepository.existsByCouncilIdAndLecturerId(id,
+                        currentLecturerService.getCurrentLecturerOrThrow().getId().longValue()))
             throw new AccessDeniedException("You are not a member of this council");
     }
 }

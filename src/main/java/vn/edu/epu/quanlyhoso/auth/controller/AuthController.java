@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.security.core.Authentication;
 
-import jakarta.validation.Valid; // Nhớ import thư viện này
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import vn.edu.epu.quanlyhoso.auth.dto.request.AuthRequest;
 import vn.edu.epu.quanlyhoso.auth.dto.request.RegisterRequest;
@@ -25,7 +25,7 @@ public class AuthController {
     private final AuthService authService;
 
     @GetMapping("/me")
-    public ResponseEntity<CurrentUserResponse> me(Authentication authentication) {
+    public ResponseEntity<CurrentUserResponse> getUser(Authentication authentication) {
         return ResponseEntity.ok(authService.getCurrentUser(authentication.getName()));
     }
 
@@ -33,15 +33,10 @@ public class AuthController {
     public ResponseEntity<AuthResponse> login(@RequestBody AuthRequest request) {
         return ResponseEntity.ok(authService.authenticate(request));
     }
-    
+
     @PostMapping("/register")
     // Thêm @Valid vào đây để chặn cổng ngay từ đầu!
-    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
-        try {
-            return ResponseEntity.ok(authService.register(request));
-        } catch (RuntimeException e) {
-            // Bắt lỗi trùng username hoặc lỗi nghiệp vụ từ Service
-            return ResponseEntity.badRequest().body(e.getMessage());
-        }
+    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
+        return ResponseEntity.ok(authService.register(request));
     }
 }
