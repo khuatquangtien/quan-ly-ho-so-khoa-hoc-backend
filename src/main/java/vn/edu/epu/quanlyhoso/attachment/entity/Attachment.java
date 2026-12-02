@@ -41,6 +41,16 @@ public class Attachment {
     @Column(name = "extracted_text", columnDefinition = "LONGTEXT")
     private String extractedText;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "extraction_status", length = 20)
+    private ExtractionStatus extractionStatus;
+
+    @Column(name = "extraction_message", length = 500)
+    private String extractionMessage;
+
+    @Column(name = "extracted_at")
+    private LocalDateTime extractedAt;
+
     @PrePersist
     public void prePersist() {
         if (uploadedAt == null) {
@@ -64,4 +74,10 @@ public class Attachment {
     public void setUploadedAt(LocalDateTime uploadedAt) { this.uploadedAt = uploadedAt; }
     public String getExtractedText() { return extractedText; }
     public void setExtractedText(String extractedText) { this.extractedText = extractedText; }
+    public ExtractionStatus getExtractionStatus() { return extractionStatus; }
+    public void setExtractionStatus(ExtractionStatus extractionStatus) { this.extractionStatus = extractionStatus; }
+    public String getExtractionMessage() { return extractionMessage; }
+    public void setExtractionMessage(String extractionMessage) { this.extractionMessage = extractionMessage; }
+    public LocalDateTime getExtractedAt() { return extractedAt; }
+    public void setExtractedAt(LocalDateTime extractedAt) { this.extractedAt = extractedAt; }
 }

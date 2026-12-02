@@ -3,6 +3,7 @@ package vn.edu.epu.quanlyhoso.attachment.dto.response;
 import java.time.LocalDateTime;
 
 import vn.edu.epu.quanlyhoso.attachment.entity.AttachmentType;
+import vn.edu.epu.quanlyhoso.attachment.entity.ExtractionStatus;
 
 public class AttachmentResponse {
 
@@ -12,6 +13,7 @@ public class AttachmentResponse {
     private Long projectId;
     private Long paperId;
     private LocalDateTime uploadedAt;
+    private ExtractionStatus extractionStatus;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -25,4 +27,6 @@ public class AttachmentResponse {
     public void setPaperId(Long paperId) { this.paperId = paperId; }
     public LocalDateTime getUploadedAt() { return uploadedAt; }
     public void setUploadedAt(LocalDateTime uploadedAt) { this.uploadedAt = uploadedAt; }
+    public ExtractionStatus getExtractionStatus() { return extractionStatus; }
+    public void setExtractionStatus(ExtractionStatus extractionStatus) { this.extractionStatus = extractionStatus; }
 }

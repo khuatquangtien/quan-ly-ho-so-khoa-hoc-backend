@@ -1,6 +1,7 @@
 package vn.edu.epu.quanlyhoso.auth.service;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.io.Decoders;
@@ -43,9 +44,17 @@ public class JwtService {
     }
 
     // 3. Hàm soi vé giả: Kiểm tra xem Token còn hạn không và có đúng của User đó không
+    //    Token bị sửa, hết hạn, thiếu subject hoặc tài khoản đã bị vô hiệu hóa đều trả về false (không ném lỗi).
     public boolean isTokenValid(String token, UserDetails userDetails) {
-        final String username = extractUsername(token);
-        return (username.equals(userDetails.getUsername())) && !isTokenExpired(token);
+        try {
+            final String username = extractUsername(token);
+            return username != null
+                    && username.equals(userDetails.getUsername())
+                    && userDetails.isEnabled()
+                    && !isTokenExpired(token);
+        } catch (JwtException | IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     private boolean isTokenExpired(String token) {

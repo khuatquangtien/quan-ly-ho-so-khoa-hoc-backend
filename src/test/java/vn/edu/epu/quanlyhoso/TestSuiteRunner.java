@@ -4,6 +4,9 @@ import java.lang.reflect.Method;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+import vn.edu.epu.quanlyhoso.attachment.AttachmentAccessServiceTest;
+import vn.edu.epu.quanlyhoso.attachment.AttachmentServiceTest;
+import vn.edu.epu.quanlyhoso.attachment.DocumentTextExtractorServiceTest;
 import vn.edu.epu.quanlyhoso.auth.AuthAndSecurityUnitTest;
 import vn.edu.epu.quanlyhoso.search.DocumentExtractionAndSearchTest;
 import vn.edu.epu.quanlyhoso.search.ProjectLuceneDocumentMapperTest;
@@ -20,6 +23,9 @@ public class TestSuiteRunner {
                 VietnameseTextNormalizerTest.class,
                 ProjectLuceneDocumentMapperTest.class,
                 AuthAndSecurityUnitTest.class,
+                DocumentTextExtractorServiceTest.class,
+                AttachmentAccessServiceTest.class,
+                AttachmentServiceTest.class,
                 DocumentExtractionAndSearchTest.class,
                 ProjectSearchIntegrationTest.class
         );

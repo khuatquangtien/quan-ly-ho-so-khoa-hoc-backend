@@ -17,6 +17,8 @@
 
 	<properties>
 		<java.version>17</java.version>
+		<!-- Testcontainers >= 1.21 de tuong thich Docker Engine 29 (da bo API cu) -->
+		<testcontainers.version>1.21.3</testcontainers.version>
 	</properties>
 
 	<dependencies>
@@ -118,6 +120,23 @@
 			<artifactId>spring-security-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+
+		<!-- Kiem thu tich hop voi MySQL that chay trong Docker (Testcontainers); phien ban do Spring Boot BOM quan ly -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-testcontainers</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>mysql</artifactId>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<build>
@@ -132,6 +151,22 @@
 							<artifactId>lombok</artifactId>
 						</exclude>
 					</excludes>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<includes>
+						<include>**/*Test.java</include>
+						<include>**/*Tests.java</include>
+						<!-- Kiem thu tich hop MySQL that (Testcontainers); tu bo qua neu may khong co Docker -->
+						<include>**/*IT.java</include>
+					</includes>
+					<systemPropertyVariables>
+						<!-- docker-java mac dinh goi API 1.32, Docker Engine 29 chi nhan tu 1.40 tro len -->
+						<api.version>1.44</api.version>
+					</systemPropertyVariables>
 				</configuration>
 			</plugin>
 		</plugins>

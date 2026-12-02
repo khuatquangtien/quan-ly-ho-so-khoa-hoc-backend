@@ -128,6 +128,23 @@ public class GlobalExceptionHandler {
                 null);
     }
 
+    // --- CSDL TẠM THỜI KHÔNG KHẢ DỤNG (mất kết nối MySQL, hết connection pool, timeout...) ---
+    @ExceptionHandler({
+            org.springframework.dao.DataAccessResourceFailureException.class,
+            org.springframework.dao.QueryTimeoutException.class,
+            org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.dao.TransientDataAccessException.class
+    })
+    public ResponseEntity<ErrorResponse> handleDatabaseUnavailable(
+            Exception exception,
+            HttpServletRequest request) {
+        return buildResponse(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Cơ sở dữ liệu tạm thời không khả dụng, vui lòng thử lại sau",
+                request.getRequestURI(),
+                null);
+    }
+
     // --- EXCEPTION LỖI HỆ THỐNG GỐC (INTERNAL SERVER ERROR) ---
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleException(

@@ -3,6 +3,7 @@ package vn.edu.epu.quanlyhoso.auth.service;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -84,7 +85,13 @@ public class AuthService {
         account.setRole(role);
         account.setIsActive(true);
 
-        repository.save(account);
+        // Hai request đăng ký đồng thời có thể cùng vượt qua bước kiểm tra trùng ở trên;
+        // ràng buộc UNIQUE(username), UNIQUE(email) trong DB là chốt chặn cuối -> đổi thành lỗi nghiệp vụ.
+        try {
+            repository.saveAndFlush(account);
+        } catch (DataIntegrityViolationException exception) {
+            throw new BusinessException("Tên đăng nhập hoặc email đã tồn tại trong hệ thống!");
+        }
 
         Map<String, Object> extraClaims = new HashMap<>();
         extraClaims.put("role", role.getRoleName());
