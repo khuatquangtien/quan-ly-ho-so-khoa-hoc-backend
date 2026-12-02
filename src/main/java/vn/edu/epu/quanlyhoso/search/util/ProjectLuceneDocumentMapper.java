@@ -21,8 +21,13 @@ public class ProjectLuceneDocumentMapper {
     private static final int BUDGET_SCALE = 2;
 
     public Document toDocument(Project project) {
+        return toDocument(project, "");
+    }
+
+    public Document toDocument(Project project, String attachmentContent) {
         Document document = new Document();
         String normalizedTitle = VietnameseTextNormalizer.normalize(project.getTitle());
+        String safeAttachmentContent = safeText(attachmentContent);
 
         document.add(new StringField(ProjectLuceneFieldNames.ID, String.valueOf(project.getId()), Store.YES));
         document.add(new TextField(ProjectLuceneFieldNames.TITLE, safeText(project.getTitle()), Store.NO));
@@ -30,6 +35,10 @@ public class ProjectLuceneDocumentMapper {
         document.add(new TextField(
                 ProjectLuceneFieldNames.EXPECTED_PRODUCT,
                 safeText(project.getExpectedProduct()),
+                Store.NO));
+        document.add(new TextField(
+                ProjectLuceneFieldNames.ATTACHMENT_CONTENT,
+                safeAttachmentContent,
                 Store.NO));
         // Store normalized copies beside original fields so unaccented Vietnamese queries can match accented text.
         document.add(new TextField(ProjectLuceneFieldNames.TITLE_NORMALIZED, normalizedTitle, Store.YES));
@@ -41,12 +50,17 @@ public class ProjectLuceneDocumentMapper {
                 ProjectLuceneFieldNames.EXPECTED_PRODUCT_NORMALIZED,
                 VietnameseTextNormalizer.normalize(project.getExpectedProduct()),
                 Store.YES));
+        document.add(new TextField(
+                ProjectLuceneFieldNames.ATTACHMENT_CONTENT_NORMALIZED,
+                VietnameseTextNormalizer.normalize(safeAttachmentContent),
+                Store.NO));
 
         LOGGER.debug(
-                "Indexing project id={}, originalTitle=\"{}\", normalizedTitle=\"{}\"",
+                "Indexing project id={}, originalTitle=\"{}\", normalizedTitle=\"{}\", attachmentChars={}",
                 project.getId(),
                 project.getTitle(),
-                normalizedTitle);
+                normalizedTitle,
+                safeAttachmentContent.length());
 
         if (project.getStatus() != null) {
             document.add(new StringField(ProjectLuceneFieldNames.STATUS, project.getStatus().name(), Store.NO));

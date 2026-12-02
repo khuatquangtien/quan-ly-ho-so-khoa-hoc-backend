@@ -49,7 +49,7 @@ public class AttachmentController {
 
         return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + attachment.getFileName() + "\"")
-        .contentType(MediaType.APPLICATION_PDF)
+        .contentType(resolveMediaType(attachment.getFileName()))
         .body(resource);
     }
 
@@ -60,8 +60,16 @@ public class AttachmentController {
 
         return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + attachment.getFileName() + "\"")
-        .contentType(MediaType.APPLICATION_PDF)
+        .contentType(resolveMediaType(attachment.getFileName()))
         .body(resource);
+    }
+
+    private MediaType resolveMediaType(String fileName) {
+        if (fileName != null && fileName.toLowerCase().endsWith(".docx")) {
+            return MediaType.parseMediaType(
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        }
+        return MediaType.APPLICATION_PDF;
     }
 
     @GetMapping("/projects/{projectId}")  // ← KHÔNG cần phân quyền

@@ -38,6 +38,9 @@ public class Attachment {
     @Column(name = "uploaded_at")
     private LocalDateTime uploadedAt;
 
+    @Column(name = "extracted_text", columnDefinition = "LONGTEXT")
+    private String extractedText;
+
     @PrePersist
     public void prePersist() {
         if (uploadedAt == null) {
@@ -59,4 +62,6 @@ public class Attachment {
     public void setPaperId(Long paperId) { this.paperId = paperId; }
     public LocalDateTime getUploadedAt() { return uploadedAt; }
     public void setUploadedAt(LocalDateTime uploadedAt) { this.uploadedAt = uploadedAt; }
+    public String getExtractedText() { return extractedText; }
+    public void setExtractedText(String extractedText) { this.extractedText = extractedText; }
 }
