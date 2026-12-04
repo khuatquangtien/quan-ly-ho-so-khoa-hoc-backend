@@ -2,11 +2,14 @@ package vn.edu.epu.quanlyhoso.auth.security;
 
 import java.io.IOException;
 
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -53,10 +56,23 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         // 4. Nếu có tên người dùng và chưa được cấp quyền trong phiên này
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            UserDetails userDetails = this.userDetailsService.loadUserByUsername(username);
+            UserDetails userDetails = null;
+            try {
+                userDetails = this.userDetailsService.loadUserByUsername(username);
+            } catch (UsernameNotFoundException e) {
+                // Tài khoản đã bị xóa sau khi cấp token -> coi như chưa đăng nhập
+            } catch (DataAccessException | TransactionException e) {
+                // MySQL gặp sự cố: lỗi xảy ra trong filter nằm ngoài @RestControllerAdvice,
+                // nên tự trả 503 có kiểm soát thay vì để lỗi 500 không rõ nguyên nhân.
+                response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                response.setContentType("application/json;charset=UTF-8");
+                response.getWriter().write("{\"status\":503,\"error\":\"Service Unavailable\","
+                        + "\"message\":\"Cơ sở dữ liệu tạm thời không khả dụng, vui lòng thử lại sau\"}");
+                return;
+            }
 
-            // 5. Kiểm tra tính hợp lệ của Token so với DB
-            if (jwtService.isTokenValid(jwt, userDetails)) {
+            // 5. Kiểm tra tính hợp lệ của Token so với DB (gồm cả trạng thái kích hoạt tài khoản)
+            if (userDetails != null && jwtService.isTokenValid(jwt, userDetails)) {
                 UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                         userDetails,
                         null,

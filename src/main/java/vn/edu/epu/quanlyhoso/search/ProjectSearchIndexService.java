@@ -15,4 +15,11 @@ public interface ProjectSearchIndexService {
     void deleteProject(Integer projectId);
 
     List<Integer> searchProjectIds(ProjectSearchCriteria criteria);
+
+    /**
+     * Kiểm tra chỉ mục: thiếu, hỏng hoặc lệch số lượng so với MySQL thì dựng lại.
+     *
+     * @return true nếu đã phải dựng lại chỉ mục
+     */
+    boolean verifyAndRepairIndex();
 }

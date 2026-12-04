@@ -1,7 +1,5 @@
 package vn.edu.epu.quanlyhoso.project.service;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,17 +21,17 @@ import vn.edu.epu.quanlyhoso.project.exception.InvalidProjectStatusException;
 import vn.edu.epu.quanlyhoso.project.mapper.ProjectSubmissionMapper;
 import vn.edu.epu.quanlyhoso.project.repository.ProjectRepository;
 import vn.edu.epu.quanlyhoso.project.repository.ProjectSubmissionRepository;
-import vn.edu.epu.quanlyhoso.search.ProjectSearchIndexService;
+import vn.edu.epu.quanlyhoso.common.utils.TransactionCallbacks;
+import vn.edu.epu.quanlyhoso.messaging.DomainEventPublisher;
+import vn.edu.epu.quanlyhoso.messaging.event.SearchIndexEvent;
 
 @Service
 public class ProjectSubmissionServiceImpl implements ProjectSubmissionService {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(ProjectSubmissionServiceImpl.class);
-
     private final ProjectRepository projectRepository;
     private final ProjectSubmissionRepository projectSubmissionRepository;
     private final ProjectSubmissionMapper projectSubmissionMapper;
-    private final ProjectSearchIndexService projectSearchIndexService;
+    private final DomainEventPublisher eventPublisher;
     private final CurrentUserService currentUserService;
     private final LecturerRepository lecturerRepository;
     private final ProjectAccessService projectAccessService;
@@ -43,7 +41,7 @@ public class ProjectSubmissionServiceImpl implements ProjectSubmissionService {
             ProjectRepository projectRepository,
             ProjectSubmissionRepository projectSubmissionRepository,
             ProjectSubmissionMapper projectSubmissionMapper,
-            ProjectSearchIndexService projectSearchIndexService,
+            DomainEventPublisher eventPublisher,
             CurrentUserService currentUserService,
             LecturerRepository lecturerRepository,
             ProjectAccessService projectAccessService,
@@ -51,7 +49,7 @@ public class ProjectSubmissionServiceImpl implements ProjectSubmissionService {
         this.projectRepository = projectRepository;
         this.projectSubmissionRepository = projectSubmissionRepository;
         this.projectSubmissionMapper = projectSubmissionMapper;
-        this.projectSearchIndexService = projectSearchIndexService;
+        this.eventPublisher = eventPublisher;
         this.currentUserService = currentUserService;
         this.lecturerRepository = lecturerRepository;
         this.projectAccessService = projectAccessService;
@@ -111,11 +109,12 @@ public class ProjectSubmissionServiceImpl implements ProjectSubmissionService {
         return project.getLeader().getId().equals(lecturer.getId());
     }
 
+    /**
+     * Cập nhật chỉ mục (trạng thái COMPLETED) chỉ sau khi transaction commit:
+     * rollback thì chỉ mục không bị lệch so với MySQL; việc lập chỉ mục do consumer đảm nhận.
+     */
     private void syncProjectIndex(Project project) {
-        try {
-            projectSearchIndexService.indexProject(project);
-        } catch (RuntimeException exception) {
-            LOGGER.warn("Failed to synchronize project search index for project id: {}", project.getId(), exception);
-        }
+        Integer projectId = project.getId();
+        TransactionCallbacks.afterCommit(() -> eventPublisher.publish(SearchIndexEvent.upsert(projectId)));
     }
 }

@@ -128,6 +128,48 @@ public class GlobalExceptionHandler {
                 null);
     }
 
+    // --- LỖI PHÍA CLIENT DO SPRING MVC PHÁT HIỆN (thiếu tham số/tệp, sai phương thức, JSON hỏng, tệp quá lớn...) ---
+    // Trước đây rơi vào handler Exception chung và trả 500, khiến lỗi của client bị ghi nhận như lỗi máy chủ.
+    @ExceptionHandler({
+            org.springframework.web.bind.ServletRequestBindingException.class,
+            org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.multipart.MultipartException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.HttpRequestMethodNotSupportedException.class,
+            org.springframework.web.HttpMediaTypeException.class,
+            org.springframework.web.servlet.resource.NoResourceFoundException.class
+    })
+    public ResponseEntity<ErrorResponse> handleClientRequestError(
+            Exception exception,
+            HttpServletRequest request) {
+        HttpStatus status = HttpStatus.BAD_REQUEST;
+        if (exception instanceof org.springframework.web.multipart.MaxUploadSizeExceededException) {
+            status = HttpStatus.PAYLOAD_TOO_LARGE;
+        } else if (exception instanceof org.springframework.web.ErrorResponse errorResponse) {
+            HttpStatus resolved = HttpStatus.resolve(errorResponse.getStatusCode().value());
+            status = resolved != null ? resolved : HttpStatus.BAD_REQUEST;
+        }
+        // Thông điệp chung theo mã lỗi: không trả nguyên văn thông điệp nội bộ của framework.
+        return buildResponse(status, status.getReasonPhrase(), request.getRequestURI(), null);
+    }
+
+    // --- CSDL TẠM THỜI KHÔNG KHẢ DỤNG (mất kết nối MySQL, hết connection pool, timeout...) ---
+    @ExceptionHandler({
+            org.springframework.dao.DataAccessResourceFailureException.class,
+            org.springframework.dao.QueryTimeoutException.class,
+            org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.dao.TransientDataAccessException.class
+    })
+    public ResponseEntity<ErrorResponse> handleDatabaseUnavailable(
+            Exception exception,
+            HttpServletRequest request) {
+        return buildResponse(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Cơ sở dữ liệu tạm thời không khả dụng, vui lòng thử lại sau",
+                request.getRequestURI(),
+                null);
+    }
+
     // --- EXCEPTION LỖI HỆ THỐNG GỐC (INTERNAL SERVER ERROR) ---
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleException(

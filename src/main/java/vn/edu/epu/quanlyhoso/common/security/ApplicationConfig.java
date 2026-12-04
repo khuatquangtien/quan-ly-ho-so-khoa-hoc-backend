@@ -41,9 +41,13 @@ public class ApplicationConfig {
         return config.getAuthenticationManager();
     }
 
-    // 4. Máy băm mật khẩu chuẩn Enterprise (BCrypt)
+    // 4. Máy băm mật khẩu BCrypt. Cost (log2 số vòng) khai báo tường minh theo chính sách bảo mật;
+    //    OWASP khuyến nghị tối thiểu 10. Hash cũ vẫn xác minh được vì cost được lưu trong chính chuỗi hash.
+    public static final int MIN_BCRYPT_STRENGTH = 10;
+    public static final int BCRYPT_STRENGTH = 10;
+
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        return new BCryptPasswordEncoder(BCRYPT_STRENGTH);
     }
 }

@@ -23,9 +23,13 @@ import vn.edu.epu.quanlyhoso.auth.repository.AccountRepository;
 import vn.edu.epu.quanlyhoso.common.exception.BusinessException;
 import vn.edu.epu.quanlyhoso.common.exception.ProfileIncompleteException;
 import vn.edu.epu.quanlyhoso.common.exception.ResourceNotFoundException;
+import vn.edu.epu.quanlyhoso.common.utils.TransactionCallbacks;
 import vn.edu.epu.quanlyhoso.lecturer.entity.Lecturer;
 import vn.edu.epu.quanlyhoso.lecturer.repository.LecturerRepository;
 import vn.edu.epu.quanlyhoso.lecturer.service.CurrentLecturerService;
+import vn.edu.epu.quanlyhoso.messaging.DomainEventPublisher;
+import vn.edu.epu.quanlyhoso.messaging.event.NotificationEvent;
+import vn.edu.epu.quanlyhoso.messaging.event.SearchIndexEvent;
 import vn.edu.epu.quanlyhoso.project.dto.request.CreateProjectRequest;
 import vn.edu.epu.quanlyhoso.project.dto.request.UpdateProjectBudgetRequest;
 import vn.edu.epu.quanlyhoso.project.dto.request.UpdateProjectRequest;
@@ -61,6 +65,7 @@ public class ProjectServiceImpl implements ProjectService {
     private final ProjectSearchIndexService projectSearchIndexService;
     private final ProjectAccessService projectAccessService;
     private final CurrentLecturerService currentLecturerService;
+    private final DomainEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -145,12 +150,9 @@ public class ProjectServiceImpl implements ProjectService {
         if (project.getMembers() != null && !project.getMembers().isEmpty()) {
             projectMemberRepository.deleteAll(project.getMembers());
         }
-        try {
-            projectSearchIndexService.deleteProject(projectId);
-        } catch (Exception e) {
-            LOGGER.warn("Failed to delete search index for project id: {}", projectId, e);
-        }
         projectRepository.delete(project);
+        // Chỉ gỡ khỏi chỉ mục khi việc xóa trong MySQL đã commit thành công.
+        TransactionCallbacks.afterCommit(() -> eventPublisher.publish(SearchIndexEvent.delete(projectId)));
     }
 
     @Override
@@ -221,6 +223,12 @@ public class ProjectServiceImpl implements ProjectService {
         }
         Project updatedProject = projectRepository.save(project);
         syncProjectIndex(updatedProject);
+        notifyLeader(updatedProject, "PROJECT_STATUS_CHANGED",
+                "Đề tài chuyển sang trạng thái " + statusLabel(targetStatus),
+                "Đề tài \"" + updatedProject.getTitle() + "\" đã được chuyển sang trạng thái "
+                        + statusLabel(targetStatus)
+                        + (targetStatus == ProjectStatus.REJECTED && request.getReason() != null
+                                ? ". Lý do: " + request.getReason() : "."));
         return projectMapper.toDetailResponse(updatedProject);
     }
 
@@ -235,6 +243,10 @@ public class ProjectServiceImpl implements ProjectService {
         project.setApprovedBudget(approvedBudget);
         Project updatedProject = projectRepository.save(project);
         syncProjectIndex(updatedProject);
+        notifyLeader(updatedProject, "PROJECT_BUDGET_APPROVED",
+                "Kinh phí đề tài đã được phê duyệt",
+                "Đề tài \"" + updatedProject.getTitle() + "\" được phê duyệt kinh phí "
+                        + approvedBudget.toPlainString() + " VNĐ.");
         return budgetMapper.toResponse(updatedProject);
     }
 
@@ -367,12 +379,31 @@ public class ProjectServiceImpl implements ProjectService {
         }
     }
 
+    /**
+     * Phát sự kiện cập nhật chỉ mục sau khi transaction commit. Với RabbitMQ, việc lập chỉ mục chạy
+     * bất đồng bộ ở consumer nên request không phải chờ Lucene; rollback thì không phát gì.
+     */
     private void syncProjectIndex(Project project) {
-        try {
-            projectSearchIndexService.indexProject(project);
-        } catch (RuntimeException exception) {
-            LOGGER.warn("Failed to synchronize project search index for project id: {}", project.getId(), exception);
+        Integer projectId = project.getId();
+        TransactionCallbacks.afterCommit(() -> eventPublisher.publish(SearchIndexEvent.upsert(projectId)));
+    }
+
+    private void notifyLeader(Project project, String type, String title, String message) {
+        if (project.getLeader() == null || project.getLeader().getId() == null) {
+            return;
         }
+        NotificationEvent event = new NotificationEvent(
+                project.getLeader().getId(), type, title, message, project.getId());
+        TransactionCallbacks.afterCommit(() -> eventPublisher.publish(event));
+    }
+
+    private static String statusLabel(ProjectStatus status) {
+        return switch (status) {
+            case PENDING -> "Chờ duyệt";
+            case ONGOING -> "Đang thực hiện";
+            case COMPLETED -> "Đã hoàn thành";
+            case REJECTED -> "Bị từ chối";
+        };
     }
 
     private List<ProjectMember> createProjectMembers(Project project, List<Integer> memberIds, Integer leaderId) {
