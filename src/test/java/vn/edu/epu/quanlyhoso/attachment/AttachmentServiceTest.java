@@ -42,9 +42,8 @@ import vn.edu.epu.quanlyhoso.attachment.repository.AttachmentRepository;
 import vn.edu.epu.quanlyhoso.attachment.service.AttachmentAccessService;
 import vn.edu.epu.quanlyhoso.attachment.service.AttachmentService;
 import vn.edu.epu.quanlyhoso.attachment.service.DocumentTextExtractorService;
-import vn.edu.epu.quanlyhoso.project.entity.Project;
-import vn.edu.epu.quanlyhoso.project.repository.ProjectRepository;
-import vn.edu.epu.quanlyhoso.search.ProjectSearchIndexService;
+import vn.edu.epu.quanlyhoso.messaging.DomainEventPublisher;
+import vn.edu.epu.quanlyhoso.messaging.event.SearchIndexEvent;
 
 /**
  * Kiểm thử đơn vị AttachmentService: tải lên, lưu tệp, lỗi DB, xóa tệp, lỗi reindex, rollback và phân quyền.
@@ -57,28 +56,23 @@ public class AttachmentServiceTest {
     Path uploadDir;
 
     private AttachmentRepository attachmentRepository;
-    private ProjectRepository projectRepository;
-    private ProjectSearchIndexService indexService;
+    private DomainEventPublisher eventPublisher;
     private AttachmentAccessService accessService;
     private AttachmentService service;
-    private Project project;
+    private final SearchIndexEvent reindexEvent = SearchIndexEvent.upsert(PROJECT_ID.intValue());
 
     @BeforeEach
     void setUp() {
         attachmentRepository = mock(AttachmentRepository.class);
-        projectRepository = mock(ProjectRepository.class);
-        indexService = mock(ProjectSearchIndexService.class);
+        eventPublisher = mock(DomainEventPublisher.class);
         accessService = mock(AttachmentAccessService.class);
-        project = new Project();
-        project.setId(PROJECT_ID.intValue());
-        when(projectRepository.findById(PROJECT_ID.intValue())).thenReturn(Optional.of(project));
         when(attachmentRepository.save(any(Attachment.class))).thenAnswer(invocation -> {
             Attachment attachment = invocation.getArgument(0);
             attachment.setId(99L);
             return attachment;
         });
         service = new AttachmentService(attachmentRepository, new DocumentTextExtractorService(),
-                projectRepository, indexService, accessService, uploadDir.toString());
+                eventPublisher, accessService, uploadDir.toString());
     }
 
     @AfterEach
@@ -100,7 +94,7 @@ public class AttachmentServiceTest {
         assertTrue(Files.exists(Path.of(saved.getValue().getFilePath())), "Tệp phải được lưu trên đĩa");
         assertEquals(1, countStoredFiles());
         assertEquals(99L, response.getId());
-        verify(indexService).indexProject(project);
+        verify(eventPublisher).publish(reindexEvent);
     }
 
     @Test
@@ -112,7 +106,7 @@ public class AttachmentServiceTest {
                 pdfUpload("bao-cao.pdf", "content"), AttachmentType.PROJECT_FINAL, PROJECT_ID, null));
 
         assertEquals(0, countStoredFiles(), "Không được để lại tệp rác khi lưu DB thất bại");
-        verify(indexService, never()).indexProject(any());
+        verify(eventPublisher, never()).publish(any(SearchIndexEvent.class));
     }
 
     @Test
@@ -121,13 +115,13 @@ public class AttachmentServiceTest {
 
         service.uploadFile(pdfUpload("bao-cao.pdf", "content"), AttachmentType.PROJECT_FINAL, PROJECT_ID, null);
         assertEquals(1, countStoredFiles());
-        verify(indexService, never()).indexProject(any()); // chưa commit -> chưa cập nhật chỉ mục
+        verify(eventPublisher, never()).publish(any(SearchIndexEvent.class)); // chưa commit -> chưa cập nhật chỉ mục
 
         // Giả lập lỗi khi commit: transaction manager gọi afterCompletion(ROLLED_BACK).
         completeTransaction(TransactionSynchronization.STATUS_ROLLED_BACK);
 
         assertEquals(0, countStoredFiles(), "Rollback phải dọn tệp vừa ghi");
-        verify(indexService, never()).indexProject(any());
+        verify(eventPublisher, never()).publish(any(SearchIndexEvent.class));
     }
 
     @Test
@@ -145,7 +139,7 @@ public class AttachmentServiceTest {
 
     @Test
     public void uploadShouldSucceedEvenWhenReindexFails() throws IOException {
-        doThrow(new IllegalStateException("Lucene index locked")).when(indexService).indexProject(any());
+        doThrow(new IllegalStateException("Lucene index locked")).when(eventPublisher).publish(any(SearchIndexEvent.class));
 
         AttachmentResponse response = service.uploadFile(pdfUpload("a.pdf", "text"),
                 AttachmentType.PROJECT_PROPOSAL, PROJECT_ID, null);
@@ -173,7 +167,7 @@ public class AttachmentServiceTest {
 
         verify(attachmentRepository).delete(attachment);
         assertFalse(Files.exists(Path.of(attachment.getFilePath())));
-        verify(indexService).indexProject(project);
+        verify(eventPublisher).publish(reindexEvent);
     }
 
     @Test
@@ -186,7 +180,7 @@ public class AttachmentServiceTest {
 
         completeTransaction(TransactionSynchronization.STATUS_COMMITTED);
         assertFalse(Files.exists(Path.of(attachment.getFilePath())));
-        verify(indexService).indexProject(project);
+        verify(eventPublisher).publish(reindexEvent);
     }
 
     @Test
@@ -198,7 +192,7 @@ public class AttachmentServiceTest {
         completeTransaction(TransactionSynchronization.STATUS_ROLLED_BACK);
 
         assertTrue(Files.exists(Path.of(attachment.getFilePath())), "Rollback thì tệp phải còn nguyên");
-        verify(indexService, never()).indexProject(any());
+        verify(eventPublisher, never()).publish(any(SearchIndexEvent.class));
     }
 
     @Test

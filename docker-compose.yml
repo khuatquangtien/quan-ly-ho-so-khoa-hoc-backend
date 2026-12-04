@@ -1,0 +1,72 @@
+# Chay toan bo he thong: docker compose up -d --build
+#   - Backend:            http://localhost:8082
+#   - RabbitMQ quan tri:  http://localhost:15672  (guest / guest) -> xem exchange qlhs.events, hang doi, DLQ
+#   - MySQL:              localhost:3307 (root / root), database quan_ly_ho_so
+# Chi chay ha tang (de chay backend bang mvnw tren may): docker compose up -d mysql redis rabbitmq
+services:
+  mysql:
+    image: mysql:8.0.36
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: quan_ly_ho_so
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./src/main/resources/database/quanlihoso-with-council-attachment.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 10
+
+  backend:
+    build: .
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/quan_ly_ho_so?serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      # Khoa ky JWT: dat bien moi truong JWT_SECRET (openssl rand -base64 32) truoc khi chay;
+      # bo trong -> backend tu sinh khoa ngau nhien, token mat hieu luc khi khoi dong lai.
+      JWT_SECRET: ${JWT_SECRET:-}
+      RABBITMQ_ENABLED: "true"
+      RABBITMQ_HOST: rabbitmq
+      APP_UPLOAD_DIR: /app/uploads
+      APP_LUCENE_PROJECT_INDEX_PATH: /app/data/lucene/projects
+    ports:
+      - "8082:8082"
+    volumes:
+      - uploads:/app/uploads
+      - lucene-index:/app/data/lucene/projects
+
+volumes:
+  mysql-data:
+  rabbitmq-data:
+  uploads:
+  lucene-index:

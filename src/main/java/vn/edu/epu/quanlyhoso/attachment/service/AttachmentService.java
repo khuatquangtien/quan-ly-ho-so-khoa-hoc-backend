@@ -28,8 +28,8 @@ import vn.edu.epu.quanlyhoso.attachment.entity.AttachmentType;
 import vn.edu.epu.quanlyhoso.attachment.entity.ExtractionStatus;
 import vn.edu.epu.quanlyhoso.attachment.repository.AttachmentRepository;
 import vn.edu.epu.quanlyhoso.common.utils.TransactionCallbacks;
-import vn.edu.epu.quanlyhoso.project.repository.ProjectRepository;
-import vn.edu.epu.quanlyhoso.search.ProjectSearchIndexService;
+import vn.edu.epu.quanlyhoso.messaging.DomainEventPublisher;
+import vn.edu.epu.quanlyhoso.messaging.event.SearchIndexEvent;
 
 /**
  * Quản lý tệp đính kèm.
@@ -40,7 +40,8 @@ import vn.edu.epu.quanlyhoso.search.ProjectSearchIndexService;
  *       (không để lại tệp rác).</li>
  *   <li>Xóa: xóa bản ghi DB trước, chỉ xóa tệp vật lý <b>sau khi transaction commit</b>
  *       (DB lỗi thì tệp vẫn còn, không mất dữ liệu).</li>
- *   <li>Cập nhật chỉ mục Lucene sau commit; lỗi chỉ mục không làm hỏng thao tác chính.</li>
+ *   <li>Cập nhật chỉ mục Lucene sau commit bằng sự kiện (RabbitMQ hoặc đồng bộ);
+ *       lỗi chỉ mục không làm hỏng thao tác chính.</li>
  * </ul>
  */
 @Service
@@ -50,22 +51,19 @@ public class AttachmentService {
 
     private final AttachmentRepository attachmentRepository;
     private final DocumentTextExtractorService documentTextExtractorService;
-    private final ProjectRepository projectRepository;
-    private final ProjectSearchIndexService projectSearchIndexService;
+    private final DomainEventPublisher eventPublisher;
     private final AttachmentAccessService accessService;
     private final Path uploadPath;
 
     public AttachmentService(
             AttachmentRepository attachmentRepository,
             DocumentTextExtractorService documentTextExtractorService,
-            ProjectRepository projectRepository,
-            ProjectSearchIndexService projectSearchIndexService,
+            DomainEventPublisher eventPublisher,
             AttachmentAccessService accessService,
             @Value("${app.upload-dir:uploads}") String uploadDir) {
         this.attachmentRepository = attachmentRepository;
         this.documentTextExtractorService = documentTextExtractorService;
-        this.projectRepository = projectRepository;
-        this.projectSearchIndexService = projectSearchIndexService;
+        this.eventPublisher = eventPublisher;
         this.accessService = accessService;
         this.uploadPath = Paths.get(uploadDir).toAbsolutePath().normalize();
         createUploadDirectory();
@@ -216,8 +214,7 @@ public class AttachmentService {
             return;
         }
         try {
-            projectRepository.findById(projectId.intValue())
-                    .ifPresent(projectSearchIndexService::indexProject);
+            eventPublisher.publish(SearchIndexEvent.upsert(projectId.intValue()));
         } catch (RuntimeException exception) {
             LOGGER.warn("Không thể đồng bộ chỉ mục Lucene sau khi cập nhật tệp đính kèm cho projectId={}: {}",
                     projectId, exception.getMessage());

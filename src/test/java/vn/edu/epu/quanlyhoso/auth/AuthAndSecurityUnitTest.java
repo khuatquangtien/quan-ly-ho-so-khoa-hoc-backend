@@ -376,6 +376,58 @@ public class AuthAndSecurityUnitTest {
         return account;
     }
 
+    // ===================== Cấu hình khóa ký JWT =====================
+
+    @Test
+    public void shouldRefuseToStartWithPubliclyKnownSampleSecret() throws Exception {
+        JwtService jwtService = jwtServiceWithSecret(TEST_SECRET_KEY); // khóa mẫu từng ghi cứng trong cấu hình
+        IllegalStateException exception = assertThrows(IllegalStateException.class, jwtService::validateSecretKey);
+        assertTrue(exception.getMessage().contains("khóa mẫu công khai"));
+    }
+
+    @Test
+    public void shouldRefuseToStartWithSecretShorterThan256Bits() throws Exception {
+        JwtService jwtService = jwtServiceWithSecret("c2hvcnQtc2VjcmV0"); // "short-secret" = 12 byte
+        assertThrows(IllegalStateException.class, jwtService::validateSecretKey);
+    }
+
+    @Test
+    public void shouldAcceptStrongConfiguredSecret() throws Exception {
+        JwtService jwtService = jwtServiceWithSecret(OTHER_SECRET_KEY);
+        jwtService.validateSecretKey();
+        String token = jwtService.generateToken(account("strong", "LECTURER", true));
+        assertTrue(jwtService.isTokenValid(token, account("strong", "LECTURER", true)));
+    }
+
+    @Test
+    public void shouldGenerateRandomSecretWhenNoneConfiguredSoTokensAreNotForgeable() throws Exception {
+        JwtService first = jwtServiceWithSecret("");
+        JwtService second = jwtServiceWithSecret(null);
+        first.validateSecretKey();
+        second.validateSecretKey();
+
+        Account user = account("random", "LECTURER", true);
+        String token = first.generateToken(user);
+        assertTrue(first.isTokenValid(token, user));
+        // Mỗi lần khởi động có khóa riêng: token của phiên này không dùng được ở phiên khác.
+        assertFalse(second.isTokenValid(token, user));
+        // Token ký bằng khóa mẫu công khai không còn được chấp nhận.
+        String forged = Jwts.builder().setSubject("random")
+                .setIssuedAt(new Date())
+                .setExpiration(new Date(System.currentTimeMillis() + 60_000))
+                .signWith(key(TEST_SECRET_KEY), SignatureAlgorithm.HS256)
+                .compact();
+        assertFalse(first.isTokenValid(forged, user));
+    }
+
+    private static JwtService jwtServiceWithSecret(String secret) throws Exception {
+        JwtService jwtService = new JwtService();
+        Field secretField = JwtService.class.getDeclaredField("secretKey");
+        secretField.setAccessible(true);
+        secretField.set(jwtService, secret);
+        return jwtService;
+    }
+
     private static Key key(String base64Secret) {
         return Keys.hmacShaKeyFor(Decoders.BASE64.decode(base64Secret));
     }

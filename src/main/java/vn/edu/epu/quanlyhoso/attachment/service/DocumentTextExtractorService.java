@@ -298,6 +298,11 @@ public class DocumentTextExtractorService {
             ocrConfig.setSkipOcr(true);
         }
         pdfConfig.setExtractInlineImages(false);
+        // Giảm thiểu CVE-2025-54988 / CVE-2025-66516 (XXE qua XFA nhúng trong PDF, Tika 1.13–3.2.1):
+        // không phân tích AcroForm/XFA. Văn bản thường của PDF vẫn được trích xuất đầy đủ.
+        // Khắc phục triệt để: nâng Apache Tika lên 3.2.2 trở lên.
+        pdfConfig.setExtractAcroFormContent(false);
+        pdfConfig.setIfXFAExtractOnlyXFA(false);
         context.set(PDFParserConfig.class, pdfConfig);
         context.set(TesseractOCRConfig.class, ocrConfig);
         return context;

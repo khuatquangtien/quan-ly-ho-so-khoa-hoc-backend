@@ -1,0 +1,14 @@
+package vn.edu.epu.quanlyhoso.notification.repository;
+
+import java.util.List;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import vn.edu.epu.quanlyhoso.notification.entity.Notification;
+
+public interface NotificationRepository extends JpaRepository<Notification, Long> {
+
+    List<Notification> findTop50ByRecipientLecturerIdOrderByCreatedAtDescIdDesc(Integer recipientLecturerId);
+
+    long countByRecipientLecturerIdAndReadFalse(Integer recipientLecturerId);
+}

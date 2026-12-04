@@ -98,6 +98,12 @@
 		    <version>9.10.0</version>
 		</dependency>
 
+		<!-- RabbitMQ: truyen thong diep bat dong bo (cap nhat chi muc tim kiem, thong bao) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-amqp</artifactId>
+		</dependency>
+
 		<!-- Apache Tika: Trich xuat van ban va nhan dien MIME type that cho PDF/DOCX -->
 		<dependency>
 		    <groupId>org.apache.tika</groupId>
@@ -118,6 +124,18 @@
 		<dependency>
 			<groupId>org.springframework.security</groupId>
 			<artifactId>spring-security-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+		<!-- Kiem thu bat dong bo (cho su kien RabbitMQ duoc xu ly xong) -->
+		<dependency>
+			<groupId>org.awaitility</groupId>
+			<artifactId>awaitility</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>rabbitmq</artifactId>
 			<scope>test</scope>
 		</dependency>
 

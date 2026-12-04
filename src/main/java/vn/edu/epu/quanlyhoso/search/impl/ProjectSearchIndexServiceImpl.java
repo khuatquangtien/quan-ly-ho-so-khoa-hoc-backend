@@ -24,6 +24,7 @@ import org.apache.lucene.search.BooleanQuery;
 import org.apache.lucene.search.FuzzyQuery;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.MatchAllDocsQuery;
+import org.apache.lucene.search.MatchNoDocsQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.TermQuery;
@@ -314,6 +315,11 @@ public class ProjectSearchIndexServiceImpl implements ProjectSearchIndexService 
             // The same Vietnamese normalization is used for query text and indexed normalized fields.
             String normalizedKeyword = VietnameseTextNormalizer.normalize(criteria.getKeyword());
             List<String> keywordTokens = analyzeKeyword(normalizedKeyword);
+            if (keywordTokens.isEmpty()) {
+                // Từ khóa chỉ gồm ký tự đặc biệt (ví dụ "*:*", "%"): không có gì để khớp,
+                // không được hiểu thành "không lọc" và trả về toàn bộ đề tài.
+                return new MatchNoDocsQuery();
+            }
             for (String keywordToken : keywordTokens) {
                 BooleanQuery.Builder tokenQuery = new BooleanQuery.Builder();
                 for (String searchField : NORMALIZED_SEARCH_FIELDS) {
